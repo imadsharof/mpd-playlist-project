@@ -172,7 +172,9 @@ def build_track_catalogue() -> pd.DataFrame:
 # --------------------------------------------------------------------------- #
 def run(n_slices: int | None = None, workers: int = 4, overwrite: bool = False,
         raw_dir: Path = config.RAW_DIR, build_matrix: bool = True,
-        min_track_playlists: int = 1) -> None:
+        min_track_playlists: int = 1, engine: str = "multiprocessing") -> None:
+    """engine = "multiprocessing" (default), "dask" (dask.delayed task graph, cf. course
+    3.2 Parallel Programming) or "sequential". The map function is the same in all cases."""
     for d in (config.PLAYLISTS_DIR, config.PLAYLIST_TRACKS_DIR, config.TRACKS_RAW_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
@@ -180,11 +182,20 @@ def run(n_slices: int | None = None, workers: int = 4, overwrite: bool = False,
     if not slices:
         raise FileNotFoundError(
             f"No mpd.slice.*.json found in {raw_dir}. See README.md -> 'Get the data'.")
-    print(f"[ingest] {len(slices)} slice(s) -> {config.PROCESSED_DIR} with {workers} worker(s)")
+    if workers <= 1:
+        engine = "sequential"
+    print(f"[ingest] {len(slices)} slice(s) -> {config.PROCESSED_DIR} "
+          f"| engine={engine}, {workers} worker(s)")
 
     t0 = time.perf_counter()
     jobs = [(p, overwrite) for p in slices]
-    if workers > 1:
+    if engine == "dask":
+        # One independent task per slice: the task graph has no edges, so the
+        # degree of concurrency = number of slices (embarrassingly parallel).
+        import dask
+        tasks = [dask.delayed(process_slice)(p, ow) for p, ow in jobs]
+        results = list(dask.compute(*tasks, scheduler="processes", num_workers=workers))
+    elif engine == "multiprocessing":
         with Pool(workers) as pool:
             results = list(pool.imap_unordered(_process_slice_star, jobs))
     else:
@@ -212,8 +223,11 @@ def main():
     ap.add_argument("--no-matrix", action="store_true")
     ap.add_argument("--min-track-playlists", type=int, default=1,
                     help="drop tracks appearing in fewer playlists from the matrix")
+    ap.add_argument("--engine", choices=["multiprocessing", "dask", "sequential"],
+                    default="multiprocessing")
     a = ap.parse_args()
-    run(a.n_slices, a.workers, a.overwrite, a.raw_dir, not a.no_matrix, a.min_track_playlists)
+    run(a.n_slices, a.workers, a.overwrite, a.raw_dir, not a.no_matrix,
+        a.min_track_playlists, a.engine)
 
 
 if __name__ == "__main__":
