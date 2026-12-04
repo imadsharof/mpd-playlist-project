@@ -1,0 +1,17 @@
+numpy>=1.26
+pandas>=2.1
+pyarrow>=14
+scipy>=1.11
+duckdb>=1.0
+matplotlib>=3.8
+seaborn>=0.13
+scikit-learn>=1.4
+tqdm>=4.66
+jupyterlab>=4
+ipykernel>=6
+pytest>=8
+kaggle>=1.6
+# optional, for the "scale-out" comparison in notebook 01 / for MinHash LSH:
+# pyspark>=3.5
+# dask[dataframe]>=2024.1
+# datasketch>=1.6

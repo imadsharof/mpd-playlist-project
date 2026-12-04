@@ -1,0 +1,81 @@
+# INFO-H600 — Million Playlist Dataset project
+
+ULB · Computing Foundations of Data Sciences · 2026-27 · group of 6
+**Deadline: zip (report + code) on UV by 13 Dec 2026** · presentation (≤ 10 min) 14–18 Dec.
+
+Who does what → **[TEAM.md](TEAM.md)**.
+
+## Project structure
+```
+├── data/
+│   ├── raw/          # mpd.slice.*.json  (NOT in git — each member downloads)
+│   ├── processed/    # Parquet tables + sparse matrix (NOT in git — generated)
+│   └── sample/       # synthetic slices for tests (generated, NOT in git)
+├── src/mpd/          # shared Python package — reusable code goes HERE
+│   ├── config.py               paths (never hard-code /Users/...)
+│   ├── ingest.py               Task 1: JSON -> Parquet pipeline        (P1)
+│   ├── io.py                   load helpers + DuckDB views              (P1)
+│   ├── matrix.py               playlist x track sparse matrix           (P1)
+│   ├── stats.py                Task 2                                   (P2)
+│   ├── track_similarity.py     Task 3                                   (P3)
+│   ├── playlist_similarity.py  Task 4                                   (P4)
+│   ├── continuation.py         Task 5                                   (P5)
+│   └── evaluation.py           Task 5 metrics                           (P6)
+├── notebooks/        # one notebook per task: explanations + results + figures
+│   ├── 01_pipeline_big_data.ipynb … 05_playlist_continuation.ipynb
+│   └── 06_demo.ipynb           live demo for the presentation
+├── scripts/
+│   ├── download_subset.sh      download only N slices from Kaggle
+│   ├── make_sample.py          synthetic data (test without downloading)
+│   ├── run_pipeline.py         run Task 1
+│   └── make_submission.sh      build the final zip for UV
+├── report/           # report outline + figures (report/figures/)
+├── presentation/
+└── tests/            # pytest
+```
+
+## Setup (once, each member)
+```bash
+git clone <repo-url> && cd mpd-playlist-project
+python3 -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pip install -e .            # makes `import mpd` work everywhere
+pytest -q                   # should print "1 passed" (uses synthetic data)
+```
+
+## Get the data — do NOT download the 35 GB
+The dataset is 1000 files `mpd.slice.X-Y.json` with 1000 playlists each (~33 MB per file).
+Playlists are spread randomly over the slices, so **the first N slices are a random sample**.
+We develop on 20 slices and produce final results on 50–100, with code that scales to all 1000.
+
+**Option A — Kaggle CLI (only the slices you need)**
+1. kaggle.com → Settings → API → *Create New Token* → move `kaggle.json` to `~/.kaggle/`, then `chmod 600 ~/.kaggle/kaggle.json`
+2. `bash scripts/download_subset.sh 20`
+
+**Option B — browser**: download the archive from Kaggle, copy only the first N `mpd.slice.*.json` into `data/raw/`, delete the rest.
+
+**Option C — no data yet**: `python scripts/make_sample.py --n-slices 3`, then use `--raw-dir data/sample`.
+
+## Run the pipeline (Task 1)
+```bash
+python scripts/run_pipeline.py --n-slices 20 --workers 4
+```
+Produces in `data/processed/`:
+| file | content |
+|---|---|
+| `playlists/part-*.parquet` | 1 row / playlist (pid, name, name_norm, num_tracks, followers, …) |
+| `playlist_tracks/part-*.parquet` | 1 row / (pid, pos, track_uri) |
+| `tracks.parquet` | 1 row / distinct track + `n_playlists` (popularity) |
+| `playlist_track_matrix.npz` | sparse CSR matrix playlists × tracks (for Tasks 3–5) |
+| `track_index.parquet`, `playlist_index.parquet` | track_uri ↔ column, pid ↔ row |
+
+Re-running skips slices already processed, so slices can be added incrementally.
+
+## Using the data in a notebook
+```python
+from mpd.io import load_playlists, load_tracks, duckdb_con
+from mpd.matrix import load_matrix
+con = duckdb_con()
+con.sql("SELECT name_norm, COUNT(*) n FROM playlists GROUP BY 1 ORDER BY n DESC LIMIT 10").df()
+X, track_index, playlist_index = load_matrix()
+```
