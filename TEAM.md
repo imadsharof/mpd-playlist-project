@@ -13,8 +13,19 @@ function signatures ("contracts") at the top of each module, so everyone can wor
 | P5 | _name_ | **Task 5** continuation — methods (popularity, item-CF, kNN, cold start) | `continuation.py`, `05_*.ipynb` | §5 Method |
 | P6 | _name_ | **Task 5** evaluation (split, metrics, results) + **presentation & demo** + report editing | `evaluation.py`, `05_*.ipynb` (eval part), `06_demo.ipynb`, `presentation/` | §5 Evaluation, intro, conclusion |
 
-Dependency: P3 and P4 deliver a **simple working v1** of their function early (e.g. plain Jaccard)
-so P5 can plug it in, then they improve it.
+Each notebook (02–06) starts with **the exact question of the project, what is available, and the list of steps to do**.
+There is no code in them: you write it, step by step, and explain every result in a text cell under it.
+
+| Notebook | What you do |
+|---|---|
+| `01_pipeline_big_data` | (done) Run on 50–100 slices, keep the numbers (time, sizes, speed-up, Spark), write report §1 |
+| `02_statistics` | 12 steps: counts, distributions, top tracks/artists, long tail, titles, time, own statistics, stability check |
+| `03_track_similarity` | 10 steps: co-occurrence definition (Jaccard / cosine), implementation, examples, improvement, scalability |
+| `04_playlist_similarity` | 8 steps: track level, artist level, combined definition, examples, scalability |
+| `05_playlist_continuation` | P5: 4 methods + examples + improvement. P6: evaluation protocol, metrics, results table and plot |
+| `06_demo` | P6: live demo plan for the presentation |
+
+Contracts: Task 5 calls the functions of Tasks 3/4 — keep their names and arguments when you improve them.
 
 ## Planning (deadline Sun 13 Dec)
 | When | What |

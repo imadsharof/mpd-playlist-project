@@ -34,14 +34,22 @@ Who does what → **[TEAM.md](TEAM.md)**.
 └── tests/            # pytest
 ```
 
-## Setup (once, each member)
+## Setup (once, each member) — step by step, no experience needed
+1. Install **Python 3.11+** (python.org), **Git** (git-scm.com) and **VS Code** with the extensions **Python** and **Jupyter** (Microsoft).
+2. Open a terminal (VS Code: *Terminal → New Terminal*) and type, line by line:
 ```bash
-git clone <repo-url> && cd mpd-playlist-project
-python3 -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .            # makes `import mpd` work everywhere
-pytest -q                   # should print "1 passed" (uses synthetic data)
+git clone https://github.com/imadsharof/mpd-playlist-project.git
+cd mpd-playlist-project
+python3 -m venv .venv                 # creates a private Python environment for the project
+source .venv/bin/activate             # Windows: .venv\Scripts\activate   -> "(.venv)" appears
+pip install -r requirements.txt       # installs pandas, dask, duckdb, ...
+pip install -e .                      # makes `import mpd` work everywhere
+pytest -q                             # must print "2 passed" (uses fake data)
 ```
+3. In VS Code: *File → Open Folder* → `mpd-playlist-project`. Open a notebook in `notebooks/`,
+   click **Select Kernel** (top right) → **Python Environments** → the one in **`.venv`**, then **Run All**.
+
+Every time you come back: open the folder in VS Code, and in the terminal `source .venv/bin/activate`.
 
 ## Get the data — do NOT download the 35 GB
 The dataset is 1000 files `mpd.slice.X-Y.json` with 1000 playlists each (~33 MB per file).

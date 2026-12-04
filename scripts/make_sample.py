@@ -8,8 +8,11 @@ import random
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ["Chill", "workout", "Road Trip", "party!!", "throwback", "rap", "Country",
-         "sleep", "summer 2017", "gym", "Study", "rock", "love songs", "disney"]
+# 8 synthetic "genres": a playlist mostly takes tracks from its own genre,
+# so that similarities and recommendations behave like on the real data.
+GENRES = {0: ["Chill", "chill vibes", "sleep"], 1: ["workout", "Gym", "running"],
+          2: ["rap", "Hip Hop"], 3: ["Country", "country music"], 4: ["rock", "Rock!!"],
+          5: ["party!!", "Party"], 6: ["throwback", "90s"], 7: ["disney", "Disney songs"]}
 
 
 def make_catalogue(n_tracks=3000, n_artists=300, seed=0):
@@ -28,14 +31,18 @@ def make_catalogue(n_tracks=3000, n_artists=300, seed=0):
 
 def make_slice(idx, cat, rng):
     start = idx * 1000
-    weights = [1 / (r + 1) for r in range(len(cat))]  # Zipf-like popularity
+    by_genre = {g: [t for j, t in enumerate(cat) if j % 8 == g] for g in GENRES}
+    w = {g: [1 / (r + 1) for r in range(len(by_genre[g]))] for g in GENRES}  # Zipf-like
+    weights = [1 / (r + 1) for r in range(len(cat))]
     playlists = []
     for pid in range(start, start + 1000):
-        n = rng.randint(5, 80)
-        chosen = list({t["track_uri"]: t for t in rng.choices(cat, weights, k=n)}.values())
+        g, n = rng.randrange(8), rng.randint(5, 80)
+        n_in = int(n * 0.85)
+        picks = rng.choices(by_genre[g], w[g], k=n_in) + rng.choices(cat, weights, k=n - n_in)
+        chosen = list({t["track_uri"]: t for t in picks}.values())
         tracks = [dict(t, pos=i) for i, t in enumerate(chosen)]
         pl = {
-            "name": rng.choice(NAMES), "collaborative": rng.choice(["false"] * 9 + ["true"]),
+            "name": rng.choice(GENRES[g]), "collaborative": rng.choice(["false"] * 9 + ["true"]),
             "pid": pid, "modified_at": rng.randint(1_300_000_000, 1_509_000_000),
             "num_tracks": len(tracks), "num_albums": len({t["album_uri"] for t in tracks}),
             "num_followers": rng.randint(1, 50), "num_edits": rng.randint(1, 30),

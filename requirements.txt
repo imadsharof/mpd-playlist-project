@@ -12,6 +12,7 @@ jupyterlab>=4
 ipykernel>=6
 pytest>=8
 kaggle>=1.6
-# optional, for the "scale-out" comparison in notebook 01 / for MinHash LSH:
-# pyspark>=3.5
+# optional: Spark section of notebook 01 (also needs Java 17+):  pip install pyspark
+# pyspark>=4.0
+# optional, for MinHash LSH:
 # datasketch>=1.6
