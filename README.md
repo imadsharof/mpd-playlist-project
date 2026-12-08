@@ -78,6 +78,7 @@ Produces in `data/processed/`:
 | `track_index.parquet`, `playlist_index.parquet` | track_uri ↔ column, pid ↔ row |
 
 Re-running skips slices already processed, so slices can be added incrementally.
+Engines: `--engine multiprocessing` (default), `--engine dask`, or `--engine spark` (Apache Spark, needs Java 17+ and `pip install pyspark`). All engines write identical tables.
 
 ## Using the data in a notebook
 ```python

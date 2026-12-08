@@ -53,10 +53,14 @@ TRACK_COLS = [
 # --------------------------------------------------------------------------- #
 def normalize_name(name: str) -> str:
     """Normalise a playlist title (same idea as the official MPD stats script):
-    lowercase, remove punctuation, collapse spaces. 'Chill Vibes!!' -> 'chill vibes'."""
-    name = (name or "").lower()
-    name = re.sub(r"[^\w\s]", " ", name)
-    return re.sub(r"\s+", " ", name).strip()
+    lowercase, remove punctuation, collapse spaces. 'Chill Vibes!!' -> 'chill vibes'.
+
+    Cleaning rule found on the real data: ~1.6 % of titles contain ONLY emojis or
+    symbols ('❤️', '🔥🔥'). Removing punctuation would turn them into '' and merge
+    them all into one meaningless title, so for those we keep the lowercased title."""
+    raw = re.sub(r"\s+", " ", (name or "").lower()).strip()
+    norm = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", raw)).strip()
+    return norm if norm else raw
 
 
 def list_slices(raw_dir: Path = config.RAW_DIR, n_slices: int | None = None) -> list[Path]:
@@ -167,17 +171,30 @@ def build_track_catalogue() -> pd.DataFrame:
     return df
 
 
+def _remove_foreign_files() -> None:
+    """If the tables were last written by Spark (files named part-00000-<uuid>...),
+    remove them before the Python engines write part-<slice>.parquet, so that the
+    same rows are never stored twice."""
+    for d in (config.PLAYLISTS_DIR, config.PLAYLIST_TRACKS_DIR, config.TRACKS_RAW_DIR):
+        for f in d.iterdir():
+            if f.is_file() and not re.fullmatch(r"part-\d{7}-\d{7}\.parquet", f.name):
+                f.unlink()
+
+
 # --------------------------------------------------------------------------- #
 # Orchestration
 # --------------------------------------------------------------------------- #
 def run(n_slices: int | None = None, workers: int = 4, overwrite: bool = False,
         raw_dir: Path = config.RAW_DIR, build_matrix: bool = True,
         min_track_playlists: int = 1, engine: str = "multiprocessing") -> None:
-    """engine = "multiprocessing" (default), "dask" (dask.delayed task graph, cf. course
-    3.2 Parallel Programming) or "sequential". The map function is the same in all cases."""
+    """engine = "multiprocessing" (default), "dask" (dask.delayed task graph, course 3.2),
+    "spark" (PySpark DataFrames, course 3.3) or "sequential".
+    All engines write the same tables in the same folders."""
     for d in (config.PLAYLISTS_DIR, config.PLAYLIST_TRACKS_DIR, config.TRACKS_RAW_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
+    if engine != "spark":
+        _remove_foreign_files()
     slices = list_slices(raw_dir, n_slices)
     if not slices:
         raise FileNotFoundError(
@@ -189,7 +206,12 @@ def run(n_slices: int | None = None, workers: int = 4, overwrite: bool = False,
 
     t0 = time.perf_counter()
     jobs = [(p, overwrite) for p in slices]
-    if engine == "dask":
+    if engine == "spark":
+        from .spark_ingest import ingest_with_spark
+        info = ingest_with_spark(slices, workers=workers)
+        results = [{"skipped": False}] * len(slices)
+        print(f"[spark] {info}")
+    elif engine == "dask":
         # One independent task per slice: the task graph has no edges, so the
         # degree of concurrency = number of slices (embarrassingly parallel).
         import dask
@@ -223,7 +245,7 @@ def main():
     ap.add_argument("--no-matrix", action="store_true")
     ap.add_argument("--min-track-playlists", type=int, default=1,
                     help="drop tracks appearing in fewer playlists from the matrix")
-    ap.add_argument("--engine", choices=["multiprocessing", "dask", "sequential"],
+    ap.add_argument("--engine", choices=["multiprocessing", "dask", "sequential", "spark"],
                     default="multiprocessing")
     a = ap.parse_args()
     run(a.n_slices, a.workers, a.overwrite, a.raw_dir, not a.no_matrix,
