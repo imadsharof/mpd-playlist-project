@@ -64,3 +64,88 @@ print('OK')
 """
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
     assert "OK" in out.stdout, out.stderr
+
+
+# Task 3 regression coverage: support filtering, pair scores, top-k, and LSH metrics.
+def test_track_similarity_support_and_minhash(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from mpd import config
+    from mpd.similarity_eval import evaluate_track_similarity
+    from mpd.track_similarity import (
+        _close_connections,
+        build_similarity_index,
+        most_similar_tracks,
+        similarity_vector,
+        track_similarity,
+    )
+
+    processed = tmp_path / "processed"
+    playlist_tracks = processed / "playlist_tracks"
+    playlist_tracks.mkdir(parents=True)
+    monkeypatch.setattr(config, "PROCESSED_DIR", processed)
+    monkeypatch.setattr(config, "PLAYLIST_TRACKS_DIR", playlist_tracks)
+    monkeypatch.setattr(config, "TRACKS_FILE", processed / "tracks.parquet")
+    monkeypatch.setattr(config, "TRACK_INDEX_FILE", processed / "track_index.parquet")
+
+    memberships = {
+        "a1": [1, 2, 3, 4, 5, 6],
+        "a2": [1, 2, 3, 4, 5, 6],
+        "b1": [7, 8, 9, 10, 11, 12],
+        "b2": [7, 8, 9, 10, 11, 12],
+        "c1": [1, 7, 13, 14, 15, 16],
+        "c2": [17, 18, 19, 20, 21, 22],
+        "rare": [1],
+    }
+    rows = [
+        {"pid": pid, "track_uri": uri, "pos": position}
+        for uri, pids in memberships.items()
+        for position, pid in enumerate(pids)
+    ]
+    pd.DataFrame(rows).to_parquet(playlist_tracks / "part-test.parquet", index=False)
+    tracks = pd.DataFrame([
+        {
+            "track_uri": uri,
+            "track_name": uri,
+            "artist_uri": f"artist-{uri[0]}",
+            "artist_name": f"Artist {uri[0]}",
+            "n_playlists": len(pids),
+        }
+        for uri, pids in memberships.items()
+    ])
+    tracks.to_parquet(config.TRACKS_FILE, index=False)
+    pd.DataFrame([
+        {"track_uri": uri, "col": column}
+        for column, uri in enumerate(sorted(memberships))
+    ]).to_parquet(config.TRACK_INDEX_FILE, index=False)
+
+    try:
+        postings = build_similarity_index(min_support=3)
+        indexed = pd.read_parquet(postings)
+        assert indexed["track_uri"].nunique() == 6
+        assert indexed.groupby("track_uri")["pid"].nunique().min() >= 3
+        assert track_similarity("a1", "a2", min_support=3) == 0.999
+        assert track_similarity("a1", "b1", min_support=3) == 0.0
+        assert track_similarity("a1", "rare", min_support=3) == 0.0
+        assert track_similarity("rare", "rare", min_support=3) == 1.0
+        assert len(most_similar_tracks("a1", k=10, min_support=3)) == 5
+        vector = similarity_vector("a1", min_support=3)
+        assert vector[sorted(memberships).index("a1")] == 1.0
+        assert vector[sorted(memberships).index("a2")] == 0.999
+
+        artist_check, benchmark = evaluate_track_similarity(
+            min_support=3,
+            sample_size=6,
+            num_hashes=(16, 32),
+            seed=42,
+            lsh_threshold=0.1,
+        )
+        assert artist_check["same_artist_pairs"] > 0
+        assert artist_check["same_artist_mean_jaccard"] > artist_check["random_pair_mean_jaccard"]
+        assert benchmark["num_hashes"].tolist() == [16, 32]
+        assert benchmark["mean_absolute_error"].between(0, 1).all()
+        assert benchmark["positive_pair_mean_absolute_error"].between(0, 1).all()
+        assert benchmark["speedup"].gt(0).all()
+        assert benchmark["top_10_recall"].between(0, 1).all()
+    finally:
+        _close_connections()

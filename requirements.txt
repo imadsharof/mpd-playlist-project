@@ -14,5 +14,5 @@ pytest>=8
 kaggle>=1.6
 # optional: Spark section of notebook 01 (also needs Java 17+):  pip install pyspark
 # pyspark>=4.0
-# optional, for MinHash LSH:
-# datasketch>=1.6
+# Task 3 approximate-neighbor evaluation: MinHash + LSH.
+datasketch>=1.6
