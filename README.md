@@ -80,6 +80,31 @@ Produces in `data/processed/`:
 Re-running skips slices already processed, so slices can be added incrementally.
 Engines: `--engine multiprocessing` (default), `--engine dask`, or `--engine spark` (Apache Spark, needs Java 17+ and `pip install pyspark`). All engines write identical tables.
 
+**Task 3 scaling addition:** the similarity index is built from these Parquet tables with a
+minimum support of 20 distinct playlists. This filters noisy, low-support tracks
+before candidate joins; the source tables remain complete. The same cutoff can
+also be applied to the sparse matrix with `--min-track-playlists 20` when a
+smaller Task 3 matrix is preferred.
+
+## Track similarity (Task 3)
+```bash
+python scripts/evaluate_track_similarity.py --min-support 20 --sample-size 500 --num-hashes 32 64 128 256
+```
+Track similarity is exact Jaccard similarity over the sets of playlists
+containing each track. The URI identifies an identical track (score 1); scores
+for different URIs are capped at 0.999. The Parquet postings index deduplicates
+`(pid, track_uri)` pairs, drops tracks below the support cutoff, and is rebuilt
+when the Task 1 playlist-track files change.
+
+The evaluation compares same-artist pairs with random pairs and benchmarks
+MinHash with LSH against exact Jaccard on one reproducible subset. Its CSV and
+JSON results are written under `data/processed/similarity_evaluation/`.
+MinHash error is averaged across all pairs in the subset; speedup compares exact
+all-pairs scoring time with signature creation, LSH index construction, and
+queries. The LSH top-10 recall is also reported so speed is considered alongside
+retrieval quality. Increase `--sample-size` for a larger benchmark; use the same
+seed and subset size when comparing hash counts.
+
 ## Using the data in a notebook
 ```python
 from mpd.io import load_playlists, load_tracks, duckdb_con

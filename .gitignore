@@ -2,6 +2,8 @@
 data/raw/*
 data/processed/*
 data/sample/*
+# Task 3 real-slice run and its derived similarity index/results.
+data/mpd-real/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/sample/.gitkeep
