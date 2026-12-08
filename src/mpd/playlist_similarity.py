@@ -104,3 +104,7 @@ def most_similar_playlists(pid: int, k: int = 10, method: str = "jaccard") -> pd
     res = pd.DataFrame({"pid": d["row2pid"][top], "score": sim[top]})
     names = load_playlists(columns=["pid", "name", "num_tracks"])
     return res.merge(names, on="pid", how="left")
+
+def combined_similarity(track_score,artist_score,title_score,weights):
+    w1, w2, w3 = weights
+    return w1 * track_score+ w2 * artist_score + w3 * title_score
