@@ -75,9 +75,57 @@ def slice_id(path: Path) -> str:
     return f"{int(start):07d}-{int(end):07d}"
 
 
+
 # --------------------------------------------------------------------------- #
 # Map step: one JSON slice -> 3 small DataFrames
 # --------------------------------------------------------------------------- #
+def clean_slice_tables(
+    df_pl: pd.DataFrame, df_pt: pd.DataFrame, df_tr: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    """Apply explicit data cleaning rules and return cleaned tables + audit stats."""
+    stats = {
+        "raw_playlists": len(df_pl),
+        "raw_pt_rows": len(df_pt),
+        "raw_tracks": len(df_tr),
+    }
+
+    # 1. Remove playlists without a valid ID or with 0 tracks
+    df_pl = df_pl.dropna(subset=["pid"]).drop_duplicates(subset=["pid"])
+    df_pl = df_pl[df_pl["num_tracks"] > 0].copy()
+
+    # 2. Clean playlist text fields (preserving emoji-only titles via normalize_name)
+    df_pl["name"] = df_pl["name"].fillna("").astype(str).str.strip()
+    df_pl["name_norm"] = df_pl["name"].map(normalize_name)
+    df_pl["description"] = df_pl["description"].fillna("").astype(str).str.strip()
+
+    # 3. Clean track metadata: require valid track_uri and positive duration
+    df_tr = df_tr.dropna(subset=["track_uri"]).drop_duplicates(subset=["track_uri"]).copy()
+    df_tr = df_tr[df_tr["duration_ms"].notna() & (df_tr["duration_ms"] >= 0)].copy()
+    for col in ["track_name", "artist_name", "album_name"]:
+        df_tr[col] = df_tr[col].fillna("Unknown").astype(str).str.strip()
+        df_tr.loc[df_tr[col] == "", col] = "Unknown"
+
+    # 4. Enforce referential integrity & valid positions in playlist_tracks
+    valid_pids = set(df_pl["pid"])
+    valid_uris = set(df_tr["track_uri"])
+    df_pt = df_pt.dropna(subset=["pid", "pos", "track_uri"]).copy()
+    df_pt = df_pt[
+        (df_pt["pos"] >= 0)
+        & (df_pt["pid"].isin(valid_pids))
+        & (df_pt["track_uri"].isin(valid_uris))
+    ].copy()
+
+    # Recompute exact num_tracks after filtering invalid tracks (if any)
+    actual_counts = df_pt.groupby("pid").size()
+    df_pl["num_tracks"] = df_pl["pid"].map(actual_counts).fillna(0).astype("int32")
+    df_pl = df_pl[df_pl["num_tracks"] > 0].copy()
+
+    stats["dropped_playlists"] = stats["raw_playlists"] - len(df_pl)
+    stats["dropped_pt_rows"] = stats["raw_pt_rows"] - len(df_pt)
+    stats["dropped_tracks"] = stats["raw_tracks"] - len(df_tr)
+    return df_pl, df_pt, df_tr, stats
+
+
 def parse_slice(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -106,14 +154,18 @@ def parse_slice(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
                                t["duration_ms"]))
 
     df_pl = pd.DataFrame(playlists, columns=PLAYLIST_COLS)
-    df_pl["modified_at"] = pd.to_datetime(df_pl["modified_at"], unit="s")
+    df_pl["modified_at"] = pd.to_datetime(df_pl["modified_at"], unit="s", errors="coerce")
     df_pt = pd.DataFrame(pt_rows, columns=["pid", "pos", "track_uri"])
-    df_tr = pd.DataFrame(track_rows, columns=TRACK_COLS).drop_duplicates("track_uri")
+    df_tr = pd.DataFrame(track_rows, columns=TRACK_COLS)
+
+    # Explicit data cleaning & referential integrity
+    df_pl, df_pt, df_tr, _ = clean_slice_tables(df_pl, df_pt, df_tr)
 
     # Compact dtypes -> less RAM & smaller files
     for c in ["pid", "num_tracks", "num_albums", "num_artists", "num_followers", "num_edits"]:
-        df_pl[c] = df_pl[c].astype("int32")
+        df_pl[c] = df_pl[c].fillna(0).astype("int32")
     df_pt[["pid", "pos"]] = df_pt[["pid", "pos"]].astype("int32")
+    df_tr["duration_ms"] = df_tr["duration_ms"].astype("int32")
     return df_pl, df_pt, df_tr
 
 
