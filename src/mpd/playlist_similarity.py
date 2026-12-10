@@ -46,6 +46,19 @@ def _artist_sets() -> dict:
         _DATA["artists"] = merged.groupby("pid")["artist_uri"].agg(set).to_dict()
     return _DATA["artists"]
 
+def _title_sets() -> dict:
+    """Return the set of title words for each playlist."""
+    if "titles" not in _DATA:
+        titles = load_playlists(columns=["pid", "name_norm"])
+        title_sets = {}
+
+        for pid, name in zip(titles["pid"], titles["name_norm"].fillna("")):
+            title_sets[pid] = set(name.split())
+
+        _DATA["titles"] = title_sets
+
+    return _DATA["titles"]
+
 
 def tracks_of(pid: int) -> set:
     d = _data()
@@ -73,6 +86,9 @@ def playlist_similarity(pid_a: int, pid_b: int, method: str = "jaccard",
     if level == "artist":
         arts = _artist_sets()
         return _score(arts.get(pid_a, set()), arts.get(pid_b, set()), method)
+    if level == "title":
+        titles = _title_sets()
+        return _score(titles.get(pid_a, set()), titles.get(pid_b, set()), method)
     raise ValueError(f"unknown level {level}")
 
 
@@ -108,3 +124,14 @@ def most_similar_playlists(pid: int, k: int = 10, method: str = "jaccard") -> pd
 def combined_similarity(track_score,artist_score,title_score,weights):
     w1, w2, w3 = weights
     return w1 * track_score+ w2 * artist_score + w3 * title_score
+
+def weighted_playlist_similarity(pid_a, pid_b, method="jaccard", weights=(0.5, 0.4, 0.1)):
+    """Compute weighted similarity using tracks, artists and titles."""
+    if len(weights) != 3 or min(weights) < 0 or not np.isclose(sum(weights), 1):
+        raise ValueError("Weights must be non-negative and sum to 1")
+
+    track_score = playlist_similarity(pid_a, pid_b, method, "track")
+    artist_score = playlist_similarity(pid_a, pid_b, method, "artist")
+    title_score = playlist_similarity(pid_a, pid_b, method, "title")
+
+    return combined_similarity(track_score, artist_score, title_score, weights) / sum(weights)
