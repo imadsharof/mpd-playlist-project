@@ -39,7 +39,9 @@ def normalize_name_col(col):
     from pyspark.sql import functions as F
 
     raw = F.trim(F.regexp_replace(F.lower(col), r"\s+", " "))
-    norm = F.trim(F.regexp_replace(F.regexp_replace(raw, r"(?U)[^\w\s]|\p{M}|\p{Cf}", " "), r"\s+", " "))
+    # Keep only letters, digits, "_" and spaces, exactly like Python's \w and \s.
+    # (Java's Unicode \w also accepts some symbols, such as the emoji 🅱, so we list the classes.)
+    norm = F.trim(F.regexp_replace(F.regexp_replace(raw, r"[^\p{L}\p{N}_\s]", " "), r"\s+", " "))
     return F.when(norm == "", raw).otherwise(norm)
 
 
